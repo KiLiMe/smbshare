@@ -17,8 +17,9 @@
 8. 提权、文件选择框这类平台差异用 build tag 分文件（`*_linux.go` / `*_other.go`），不写运行期 `runtime.GOOS` 分支。
 9. 提交前 `gofmt -l .` 无输出、`go vet ./...` 与 `go test -race ./...` 通过，且 `GOOS=windows`、`GOOS=darwin` 交叉编译通过。界面改动必须用 `-capture` 截图自查版式。
 10. 本地构建一律用 `./Scripts/build.sh`，产物是 `build/<os>-<arch>/` 下的便携目录（`smbshare` + 同目录的 `smbd`）。别用 `go build -o build/smbshare`：图标、版本与资源由 mygo 在打包时注入，`go build` 带不上。
-11. 跨仓开发时本仓 `go.mod` 用 `replace github.com/KiLiMe/smbshare-api => ../smbshare-api`；**推之前**把 replace 指向真实 tag，或确认它只存在于本地分支——依赖别人机器上没有的路径会直接构建失败。
-12. 服务层有改动时：先改 `smbshare-api`、在那边跑它的测试，再回来升这里 `go.mod` 的 require 版本。别在本仓里复制服务层源码。
+11. 跨仓开发时本仓 `go.mod` 用 `replace github.com/KiLiMe/smbshare-api => ../smbshare-api`，require 写真实 tag；CI 会 `go mod edit -dropreplace` 再 `go mod tidy` 走真版本。别在有 replace 的情况下提交 `go.sum` 之外的手工校验和，也别指望目录 replace 的校验和能通过 CI。
+12. 服务层有改动时：先改 `smbshare-api`、在那边跑它的测试、打 tag、再回来升这里 `go.mod` 的 require 版本。别在本仓里复制服务层源码。
+13. 本仓 `go.mod` 必须写 `replace github.com/3xport/servesmb => github.com/KiLiMe/servesmb <版本>`，且与 `smbshare-api/go.mod` 里那条一致：replace 只对主模块生效，漏了就会退回收到的上游原版（症状是 `ServeConn` 之类不存在）。`deps_test.go` 的 `TestServesmbReplaceMatches` 守着这条。
 
 ## 路径
 

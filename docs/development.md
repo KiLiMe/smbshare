@@ -56,10 +56,25 @@ SMBSHARE_PASS=pxe $B/smbd -dir ~/share -addr :4450 -user pxe   # 同目录的无
 replace github.com/KiLiMe/smbshare-api => ../smbshare-api
 ```
 
-两个仓库并排放在同一个父目录时，改服务层立刻在本仓生效。**推之前**把这个 replace 指向真实
-tag（例如 `v0.1.0`），或确认它只在本地分支上——依赖别人机器上没有的路径会直接构建失败。
+两个仓库并排放在同一个父目录时，改服务层立刻在本仓生效。`require` 里写的是真实 tag
+（`v0.1.0`），CI 的第一步就是 `go mod edit -dropreplace` 再 `go mod tidy`，用真版本构建——
+所以目录 replace 只影响本机，不影响别人。`go.sum` 的校验和是按目录 replace 生成的，CI
+必须重新 tidy 一次，否则报 `missing go.sum entry`。
 
-`go.work` 也可以，但别提交：它会让 CI 和别人的构建找不到那两个目录。
+服务层是公开仓库（`github.com/KiLiMe/smbshare-api`），CI 拉它不需要凭据；本仓私有。
+`go.work` 也能用，但别提交：它会让 CI 和别人的构建找不到那两个目录。
+
+## servesmb 的 fork
+
+两个仓库的 `go.mod` 都写了同一条：
+
+```
+replace github.com/3xport/servesmb => github.com/KiLiMe/servesmb v1.0.3-smb1refuse.3
+```
+
+replace 只对**主模块**生效，所以本仓漏写就会退回收到的上游原版，症状是编译报
+`ServeConn`、`NewConnectionHandler` 之类「服务层用到的符号不存在」。
+`deps_test.go` 的 `TestServesmbReplaceMatches` 比对两处版本，漂了就红。
 
 ## 测试
 
