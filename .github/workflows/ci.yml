@@ -1,0 +1,60 @@
+# 格式、静态检查、测试、Windows 交叉编译。
+# 界面测试全在 headless 里跑（不真开窗口），所以 ubuntu 上就够。
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # 不装 GTK 开发包也能编：mygo 在 Linux 上 CGO_ENABLED=0 走纯 Go 后端。
+      CGO_ENABLED: "0"
+      # 服务层在另一个私有仓库里。
+      GOPRIVATE: github.com/KiLiMe/*
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 私有模块凭据
+        run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      # 本地开发用 replace 指向 ../smbshare-api；CI 里没有那个目录，换成真实版本。
+      - name: 去掉本地 replace
+        run: go mod edit -dropreplace=github.com/KiLiMe/smbshare-api
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "这些文件没格式化："; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+      - name: smbd 能编出来（同目录那个无界面版）
+        run: go build -o /dev/null github.com/KiLiMe/smbshare-api/cmd/smbd
+
+  cross-build:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+      GOPRIVATE: github.com/KiLiMe/*
+    strategy:
+      matrix:
+        # macOS 需要 cgo（Cocoa），只能在 macOS 机器上编，这里只保证 Windows 不烂。
+        goos: [windows]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 私有模块凭据
+        run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: 去掉本地 replace
+        run: go mod edit -dropreplace=github.com/KiLiMe/smbshare-api
+      - name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build ./...

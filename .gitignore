@@ -1,0 +1,5 @@
+# 构建产物：/build/* 全是 mygo 与 go build 生成的。
+/build/*
+/tmp_*
+*.exe
+/data/
