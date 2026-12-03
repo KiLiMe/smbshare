@@ -12,19 +12,18 @@ jobs:
     env:
       # 不装 GTK 开发包也能编：mygo 在 Linux 上 CGO_ENABLED=0 走纯 Go 后端。
       CGO_ENABLED: "0"
-      # 服务层在另一个私有仓库里。
-      GOPRIVATE: github.com/KiLiMe/*
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-      - name: 私有模块凭据
-        run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
       # 本地开发用 replace 指向 ../smbshare-api；CI 里没有那个目录，换成真实版本。
-      - name: 去掉本地 replace
-        run: go mod edit -dropreplace=github.com/KiLiMe/smbshare-api
+      # go.sum 里的校验和也是按目录 replace 生成的，所以换完要重新 tidy。
+      - name: 换成真实版本
+        run: |
+          go mod edit -dropreplace=github.com/KiLiMe/smbshare-api
+          go mod tidy
       - name: gofmt
         run: |
           out=$(gofmt -l .)
@@ -40,7 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
-      GOPRIVATE: github.com/KiLiMe/*
     strategy:
       matrix:
         # macOS 需要 cgo（Cocoa），只能在 macOS 机器上编，这里只保证 Windows 不烂。
@@ -52,9 +50,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: 私有模块凭据
-        run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
-      - name: 去掉本地 replace
-        run: go mod edit -dropreplace=github.com/KiLiMe/smbshare-api
+      - name: 换成真实版本
+        run: |
+          go mod edit -dropreplace=github.com/KiLiMe/smbshare-api
+          go mod tidy
       - name: build ${{ matrix.goos }}/${{ matrix.goarch }}
         run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build ./...
