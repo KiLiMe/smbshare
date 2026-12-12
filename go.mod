@@ -33,3 +33,7 @@ replace github.com/KiLiMe/smbshare-api => ../smbshare-api
 // servesmb 的 fork 补丁：replace 只对「主模块」生效，所以服务层和界面这两份
 // go.mod 都要写同一条，版本必须一致（deps_test.go 的 TestServesmbReplaceMatches 守）。
 replace github.com/3xport/servesmb => github.com/KiLiMe/servesmb v1.0.3-smb1refuse.3
+
+// Our fork of mygo (the branch my-go-custom-gtk3): one mygo for the whole
+// workspace, so the library and `go tool mygo` are the ones wt-go builds on.
+replace github.com/egoist/mygo => github.com/KiLiMe/mygo v0.9.1-0.20261204082120-680cb128acef
