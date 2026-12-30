@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // 只说 SMB1 的客户端（禁用 SMB2/3 的 WinPE、老 XP/2003 内核）不能被晾着：

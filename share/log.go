@@ -10,8 +10,8 @@ import (
 
 	"github.com/3xport/servesmb/pkg/hooks"
 
-	"github.com/KiLiMe/smbshare-api/logbook"
-	"github.com/KiLiMe/smbshare-api/paths"
+	"github.com/KiLiMe/smbshare/logbook"
+	"github.com/KiLiMe/smbshare/paths"
 )
 
 const (

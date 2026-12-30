@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/KiLiMe/smbshare-api/mcp"
-	"github.com/KiLiMe/smbshare-api/share"
-	"github.com/KiLiMe/smbshare-api/smoketest"
+	"github.com/KiLiMe/smbshare/mcp"
+	"github.com/KiLiMe/smbshare/share"
+	"github.com/KiLiMe/smbshare/smoketest"
 )
 
 // Boundary: `smbd mcp` —— 把共享的起停与诊断暴露成 MCP 工具，让 AI 客户端

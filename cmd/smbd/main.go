@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/KiLiMe/smbshare-api/cli"
+	"github.com/KiLiMe/smbshare/cli"
 )
 
 func main() {

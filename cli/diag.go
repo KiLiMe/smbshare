@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/KiLiMe/smbshare-api/share"
-	"github.com/KiLiMe/smbshare-api/smoketest"
+	"github.com/KiLiMe/smbshare/share"
+	"github.com/KiLiMe/smbshare/smoketest"
 )
 
 // Boundary: 两个不动界面的子命令。诊断只看参数，探测真起一次服务再自检。

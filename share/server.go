@@ -11,7 +11,7 @@ import (
 
 	smbserver "github.com/3xport/servesmb/pkg/server"
 
-	"github.com/KiLiMe/smbshare-api/logbook"
+	"github.com/KiLiMe/smbshare/logbook"
 )
 
 // ErrRunning 表示已经有一个共享在运行（或正在启动）。

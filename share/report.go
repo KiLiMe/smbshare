@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net"
 
-	"github.com/KiLiMe/smbshare-api/priv"
+	"github.com/KiLiMe/smbshare/priv"
 )
 
 // errNoPass 是诊断里「口令为空」那一项的原因。

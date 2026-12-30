@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // SMBSHARE_TRACE=1 时要能在日志里看到逐条报文，并且能看到认证之后那几条

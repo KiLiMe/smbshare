@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/KiLiMe/smbshare-api/settings"
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/settings"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // Result 是一次命令的结果：Code 是退出码，0 表示成功。

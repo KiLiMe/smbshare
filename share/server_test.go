@@ -11,7 +11,7 @@ import (
 
 	"github.com/hirochachacha/go-smb2"
 
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // freeAddr 借一个当前空闲的本地端口：测试并行时不抢固定的 445。

@@ -1,11 +1,14 @@
 # 分层与关键时序
 
-本仓库是**服务层**：共享本身、无界面入口、配置与日志。图形界面在 `KiLiMe/smbshare-ui`，
-它只经这里的公开包使用服务；`share` 反过来不认识任何界面库（`deps_test.go` 守着）。
+本仓库是同一个模块 `github.com/KiLiMe/smbshare`，分**服务层**与**界面层**：
+服务层负责共享本身、无界面入口、配置与日志；界面层是窗口、参数页、日志页、提权重启、
+单实例锁、系统钥匙串。界面只经服务层的公开包使用服务，`share` 反过来不认识任何界面库，
+`ui` 也不认识 SMB 库——两边只通过下面这份合同交互。`deps_test.go` 守着这两条边界。
 
 ## 分层
 
 ```
+服务层
 cmd/smbd/main.go       无界面入口：只把 cli 接到 stdin/stdout 与退出码
 cli                    终端出口：子命令分派、诊断/探测的文本与 JSON 输出、MCP 工具
 mcp                    MCP 协议层（JSON-RPC 2.0），只依赖标准库
@@ -15,10 +18,17 @@ paths                  文件放哪：默认便携（可执行文件旁 data/）
 logbook                日志级别与落盘
 priv                   特权端口：缺不缺能力、怎么要、怎么核对
 share                  共享本身：参数归一化、认证、只读包装、日志、生命周期、诊断
+
+界面层
+cmd/smbshare/main.go   装配：解析 flag、创建 share.Server、把 ui 与 server 接起来
+ui                     界面外壳 + 两页 + 平台差异（提权、文件选择框）
+secret                 口令托给系统钥匙串：Linux 走 secret-tool，其余平台空实现
+single                 单实例锁
 ```
 
 `paths` 与 `settings` 在最底下：`settings` 只认 `paths`，`paths` 谁也不认（只认标准库）。
-`deps_test.go` 的 `TestImportDirection` 守着这条：配置层、路径层、日志层都不得反向依赖 `share`。
+`deps_test.go` 的 `TestImportDirection` 守着这条：配置层、路径层、日志层都不得反向依赖
+`share`，服务层的包也不得 import `mygo` 或界面包。
 
 无界面入口只用 `cli`，`cli` 再用 `share` 与 `smoketest`。`mcp` 谁也不认识——它是一份可整体
 搬走的协议实现，`TestMCPStaysStandardLibrary` 守着这条。
@@ -49,8 +59,8 @@ share                  共享本身：参数归一化、认证、只读包装、
 | `report.go` | `Diagnose` 返回参数检查和端口探测结果 |
 | `smb1_negotiate_test.go` | 验证 WinPE 可在同一连接上从 SMB1 多协议协商切入 SMB2 |
 
-go.mod 通过 `replace` 固定 `servesmb` fork 的版本——**整个项目只有这一处 replace**。
-实测结果与补丁范围见 [实测记录](findings.md)。
+go.mod 通过 `replace` 固定 `servesmb` fork 的版本——`servesmb` 的 replace **全仓库只有这一处**；
+`mygo` 的 fork 同理。实测结果与补丁范围见 [实测记录](findings.md)。
 
 ## cli
 
@@ -78,6 +88,31 @@ go.mod 通过 `replace` 固定 `servesmb` fork 的版本——**整个项目只�
 | --- | --- |
 | `smoketest.go` | `Run(Config)` 用 `go-smb2` 从外面验：连接、认证、挂载、列目录、读文件、写权限（只读共享验拒绝）、错误口令被拒。只认四个值（地址/共享名/用户名/口令），因此不依赖 `share` |
 
+## 与服务层的合同
+
+`deps_test.go` 的 `shareContract` 就是界面层对 `share` 的全部接触面，一个字都不多：
+
+| 符号 | 用来做什么 |
+| --- | --- |
+| `share.New` | 造一个服务实例 |
+| `share.Server` | 持有它，调 `Start`/`Stop`/`Status` |
+| `share.Options` | 一次启动的全部输入（与界面控件一一对应） |
+| `share.Status` | 内部状态的唯一真相，界面不另存一份 |
+| `share.Line` | 日志页的每一行 |
+| `share.ErrPrivilegedPort` | 认「这个端口现在绑不了」，走提权那条路 |
+
+另外界面允许直接用服务层的 `priv`（缺不缺能力、怎么要、怎么核对）、`logbook`（级别与 `Tag`）、
+`settings`（参数持久化）、`paths`（配置文件在哪）。除此之外的路都不许走。
+
+## 界面层
+
+`ui` 里页面文件只读状态、调外壳的入口，不自己起协程；状态机只有「未启动 / 启动中 /
+运行中」，`busy` 期间按钮禁用避免连点。「运行中」时状态行后面挂只读/可写，因为
+「客户端能不能删文件」是 PXE 场景的第一问题。
+
+界面不碰配置文件——`ui.OnStarted` 只是把「真的起来了」这件事交给 `cmd/smbshare/main.go`，
+由 `main` 决定要不要存。
+
 ## 关键时序
 
 - **启动**。`Start` 同步绑定监听端口，绑定失败直接返回原因，绑定成功后启动接收协程。
@@ -88,9 +123,23 @@ go.mod 通过 `replace` 固定 `servesmb` fork 的版本——**整个项目只�
   这一段是**界面侧**的事（`relaunch.go`、`handOver`），服务层只提供 `priv.Grant` 与
   `priv.NeedsCapability` 两个判断。
 
+### 提权后重启的秩序
+
+这条路的秩序写在 `handOver` 里，两步都不能省、也不能换顺序：
+
+1. `srv.Stop()` 放开端口——否则新进程 bind 不上；
+2. 放单实例锁；
+3. 起进程，观察 `relaunchGrace` 看它有没有活下来。
+
+锁原本只在自己正常退出时放（`OnClosed`），而这条路走的是 `os.Exit`——不放锁的话新进程
+启动时先抢锁，只会看到「已有一个实例在跑」然后退出，父亲随后也交棒退出，两边都没了。
+
+新进程的界面初值由 `relaunchArgs` 从命令行参数带回来（口令走环境变量，不进 argv）。
+
 ## 平台差异
 
-服务层只有 `priv` 有平台差异（`deps_test.go` 的 `TestPlatformFilePairs` 要求成对）：
+两层的平台差异都按 `*_linux.go` / `*_other.go` 成对落地，不写运行期 `runtime.GOOS` 分支；
+`deps_test.go` 的 `TestPlatformFilePairs` 要求成对：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -99,6 +148,16 @@ go.mod 通过 `replace` 固定 `servesmb` fork 的版本——**整个项目只�
 | `priv/priv_linux.go` | `CanBindPrivilegedPorts`（`CapEff` 第 10 位）、`UnprivilegedStart`、`ManualCommand` |
 | `priv/elevate_linux.go` | `Grant`：已有能力即返回 → `nosuid` 预检 → `pkexec setcap`，事后用 `parseGetcap` 核对 effective 位 |
 | `priv/priv_other.go` / `elevate_other.go` | 非 Linux：恒为「不用管」，只留一句提示文本 |
+| `ui/relaunch.go` | `handOver`：放开端口 → 放锁 → 起进程 → 观察存活；`relaunchArgs`/`survived` 两端共用 |
+| `ui/detach_linux.go` / `detach_other.go` | 重启后是否脱离会话（`Setsid`）——平台差异只有这一行 |
+| `ui/portal_linux.go` | `EnablePortalFileChooser`（`GTK_USE_PORTAL`）、`portalRunning`、`dumpable` |
+| `ui/portal_other.go` | 非 Linux 空实现 |
+| `ui/picker_linux.go` | `pickDirExternal`：按桌面调 `kdialog`/`zenity`，失败返回 `false` 让调用方回落 GTK |
+| `ui/picker_other.go` | 非 Linux 空实现（`handled=false`） |
+| `secret/secret_linux.go` | `secret-tool`（libsecret）：`store` 口令过 stdin、`lookup` 读 stdout、`clear` 删除 |
+| `secret/secret_other.go` | 非 Linux 空实现（`Available() == false`，界面不画开关） |
+| `single/single_linux.go` | `Acquire` 在 `$XDG_RUNTIME_DIR` 上 flock，写 PID |
+| `single/single_other.go` | 非 Linux 空实现 |
 
 `cli`、`mcp`、`smoketest`、`settings`、`paths`、`logbook` 无平台差异，交叉编译到
 Windows/darwin 是同一份代码。

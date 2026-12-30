@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // smb1NegotiateFrame 造那个首帧。头部字节照 192.168.5.3 那台 PE 的实测首包

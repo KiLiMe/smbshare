@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/KiLiMe/smbshare-api/share"
-	"github.com/KiLiMe/smbshare-api/smoketest"
+	"github.com/KiLiMe/smbshare/share"
+	"github.com/KiLiMe/smbshare/smoketest"
 )
 
 // freeAddr 借一个当前空闲的本地端口，免得测试抢 445。

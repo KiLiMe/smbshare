@@ -6,7 +6,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // 这份文件名清单是给「文件名按 rune 编 UTF-16LE」那个补丁用的锁。

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/KiLiMe/smbshare-api/cli"
+	"github.com/KiLiMe/smbshare/cli"
 )
 
 // freeAddr 借一个当前空闲的端口，免得测试抢 445。

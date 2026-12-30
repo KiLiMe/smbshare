@@ -11,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/KiLiMe/smbshare-api/priv"
+	"github.com/KiLiMe/smbshare/priv"
 )
 
 // clean 修剪输入并补默认值，不做校验。

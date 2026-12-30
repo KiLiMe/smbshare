@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/KiLiMe/smbshare-api/priv"
-	"github.com/KiLiMe/smbshare-api/share"
+	"github.com/KiLiMe/smbshare/priv"
+	"github.com/KiLiMe/smbshare/share"
 )
 
 // okOptions 是一组能起来的参数；各个用例只改它关心的那一项。

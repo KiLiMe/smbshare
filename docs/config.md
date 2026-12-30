@@ -19,8 +19,8 @@
 第 1 条是给测试和 CI 用的：`go test` 里 `t.Setenv("SMBSHARE_DATA", t.TempDir())`
 就站在临时目录上，不碰开发机上真实的那份。
 
-`main.go` 里那个 `data/` 目录（`//go:embed build/appicon.png` 的来源）与配置的 `data/`
-**不是一回事**：前者是构建产物，后者在可执行文件旁边。名字撞了，别混。
+`cmd/smbshare/appicon.png`（`//go:embed appicon.png` 的来源）是打进二进制的图标，
+与可执行文件旁边配置用的 `data/` **不是一回事**，别混。
 
 ## 日志文件也在这一处
 
@@ -62,7 +62,7 @@
 3. `-no-config` 两头都关掉：不读、不写，行为回到引入配置文件之前。
    排查「为什么默认值和上次不一样」时先加它。
 
-图形界面（`main.go`）：同样先 `flag.Visit`，没写的项用配置里的值；成功启动后由
+图形界面（`cmd/smbshare/main.go`）：同样先 `flag.Visit`，没写的项用配置里的值；成功启动后由
 `ui.OnStarted` 回调交给 `main` 存。界面不认识 `settings`——`ui` 只知道
 「起来了」这件事发生了。
 

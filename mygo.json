@@ -1,0 +1,8 @@
+{
+  "name": "smbshare",
+  "identifier": "com.kilime.smbshare",
+  "version": "0.0.0-dev",
+  "main": "./cmd/smbshare",
+  "out": "build",
+  "icon": "cmd/smbshare/appicon.png"
+}

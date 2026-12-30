@@ -1,5 +1,5 @@
-# 最小可用的一条流水线：格式、静态检查、测试、跨平台编译。
-# 约定（AGENTS.md 第 8 条）写成 CI 才守得住。
+# 格式、静态检查、测试、跨平台编译。
+# 服务层与界面层在同一个模块里；界面测试全在 headless 里跑（不真开窗口）。
 name: ci
 on:
   push:
@@ -9,6 +9,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # 不装 GTK 开发包也能编：mygo 在 Linux 上 CGO_ENABLED=0 走纯 Go 后端。
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

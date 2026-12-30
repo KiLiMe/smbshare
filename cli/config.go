@@ -6,8 +6,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/KiLiMe/smbshare-api/paths"
-	"github.com/KiLiMe/smbshare-api/settings"
+	"github.com/KiLiMe/smbshare/paths"
+	"github.com/KiLiMe/smbshare/settings"
 )
 
 // Boundary: `smbd config` —— 回答「配置存在哪、里面是什么」。

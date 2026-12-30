@@ -1,55 +1,79 @@
-package api_test
+package smbshare_test
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
 
-// 分层是硬规则（见 AGENTS.md 约定 1、6、7），靠人眼守不住，所以机械校验。
-// 规则变了就改这里，别在 review 里靠眼力。
-//
-// 本仓库是「服务层」：它不知道自己会被谁驱动，既不能沾界面库（mygo），也不能
-// 让配置、路径这些叶子层反过来依赖 share。界面侧的引用方向由 smbshare-ui 的
-// deps_test.go 校验——那边能看见两边，这边只看自己。
+// 分层是硬规则，靠人眼守不住，所以机械校验。合并成一个仓库、一个模块后，
+// 服务层与界面层的边界仍然守在这里：
+//  1. 服务层包不许 import mygo，也不许 import 界面包（ui/secret/single/cmd/smbshare）；
+//  2. 界面包不许 import SMB 库，只许用服务层公开的那几个包；
+//  3. 界面只用 share 合同里的符号（deps_test 的 shareContract）；
+//  4. 叶子层不得反向依赖 share/priv；
+//  5. 非入口包不直接往控制台写；
+//  6. 平台差异文件成对；
+//  7. mcp 只许标准库。
 
-// bannedImports 是本仓库的包不许 import 的包，值是给人看的原因。
+const mod = "github.com/KiLiMe/smbshare"
+
+// servicePkgs 是服务层包（相对模块根）。
+var servicePkgs = []string{"cli", "cmd/smbd", "logbook", "mcp", "paths", "priv", "settings", "share", "smoketest"}
+
+// uiPkgs 是界面层包（相对模块根）。
+var uiPkgs = []string{"cmd/smbshare", "secret", "single", "ui"}
+
+// bannedImports 的规则。
 var bannedImports = []struct {
-	pkg    string // 命中的包路径
-	prefix string // 该规则作用于 import 路径以此开头的包
-	sub    bool   // true 表示连子包一起禁（log 不禁 log/slog：结构化日志是接口，不是打印）
-	why    string
+	pkg      string   // 命中的 import 路径
+	prefixes []string // 规则作用于这些包（模块内相对路径）
+	sub      bool     // true 表示连子包一起禁
+	why      string
 }{
-	{"github.com/egoist/mygo", "github.com/KiLiMe/smbshare-api", true, "服务层与界面解耦：本仓库不得依赖任何界面库"},
-
-	// 配置是叶子层：它只该知道「文件和目录在哪」，再往上都是反向依赖。
-	{"github.com/KiLiMe/smbshare-api/share", "github.com/KiLiMe/smbshare-api/settings", true, "配置层不得依赖 share"},
-	{"github.com/KiLiMe/smbshare-api/share", "github.com/KiLiMe/smbshare-api/paths", true, "路径层不得依赖 share"},
-	{"github.com/KiLiMe/smbshare-api/share", "github.com/KiLiMe/smbshare-api/logbook", true, "日志层不得依赖 share"},
-	{"github.com/KiLiMe/smbshare-api/priv", "github.com/KiLiMe/smbshare-api/paths", true, "路径层不得依赖权限层"},
+	{"github.com/egoist/mygo", servicePkgs, true, "服务层不得依赖界面库"},
+	{mod + "/ui", servicePkgs, true, "服务层不得依赖界面层"},
+	{mod + "/secret", servicePkgs, true, "服务层不得依赖界面层"},
+	{mod + "/single", servicePkgs, true, "服务层不得依赖界面层"},
+	{mod + "/cmd/smbshare", servicePkgs, true, "服务层不得依赖界面层"},
+	{mod + "/share", []string{"settings"}, true, "配置层不得依赖 share"},
+	{mod + "/share", []string{"paths"}, true, "路径层不得依赖 share"},
+	{mod + "/share", []string{"logbook"}, true, "日志层不得依赖 share"},
+	{mod + "/priv", []string{"paths"}, true, "路径层不得依赖权限层"},
 }
 
-// printing 是往控制台写的两种写法：不指定 writer 的 fmt.Print*，以及显式写
-// os.Stdout/os.Stderr 的那种。
-//
-// 写进传进来的 io.Writer 不算：那可能是终端出口层在写自己的 out/errOut，
-// 也可能是往 strings.Builder 里拼字符串——两者都不是「绕过回调直接打日志」。
+// smbLibraries 是界面层不许 import 的包。
+var smbLibraries = []string{
+	"github.com/3xport/servesmb",
+	"github.com/hirochachacha/go-smb2",
+}
+
+// uiAllowedServicePkgs 是界面层可以用的服务层包。
+var uiAllowedServicePkgs = map[string]bool{
+	"share": true, "priv": true, "logbook": true, "settings": true, "paths": true,
+}
+
+// shareContract 是界面层允许碰的 share 符号。
+var shareContract = []string{
+	"New", "Server", "Options", "Status", "Line", "ErrPrivilegedPort",
+}
+
 var printing = []*regexp.Regexp{
 	regexp.MustCompile(`\b(?:fmt\.Print\w*|print|println)\s*\(`),
 	regexp.MustCompile(`\b(?:fmt\.Fprint\w*|print|println)\s*\(\s*(?:os\.)?Std(?:out|err)\b`),
 }
 
-// pkg 是 go list 列出的一个包。
 type pkg struct {
 	path    string
 	dir     string
 	imports []string
+	rel     string // 相对模块根的包路径
 }
 
-// packages 列出本仓库除 cmd/ 外的包及其 import。cmd/ 是入口，允许往 stdout 写。
 func packages(t *testing.T) []pkg {
 	t.Helper()
 	out, err := exec.Command("go", "list",
@@ -63,11 +87,10 @@ func packages(t *testing.T) []pkg {
 		if len(f) != 3 {
 			t.Fatalf("go list 输出无法解析：%q", line)
 		}
-		// cmd/ 是入口，允许往 stdout 写；仓库根这一层只放这份校验本身。
-		if strings.Contains(f[0], "/cmd/") || f[0] == "github.com/KiLiMe/smbshare-api" {
+		if f[0] == mod {
 			continue
 		}
-		p := pkg{path: f[0], dir: f[1]}
+		p := pkg{path: f[0], dir: f[1], rel: strings.TrimPrefix(f[0], mod+"/")}
 		if f[2] != "" {
 			p.imports = strings.Split(f[2], ",")
 		}
@@ -79,12 +102,21 @@ func packages(t *testing.T) []pkg {
 	return pkgs
 }
 
+func in(p string, list []string) bool {
+	for _, s := range list {
+		if p == s {
+			return true
+		}
+	}
+	return false
+}
+
 // TestImportDirection 校验包的 import 方向。
 func TestImportDirection(t *testing.T) {
 	for _, p := range packages(t) {
 		for _, imp := range p.imports {
 			for _, rule := range bannedImports {
-				if !strings.HasPrefix(p.path, rule.prefix) {
+				if !in(p.rel, rule.prefixes) {
 					continue
 				}
 				if imp == rule.pkg || (rule.sub && strings.HasPrefix(imp, rule.pkg+"/")) {
@@ -95,10 +127,117 @@ func TestImportDirection(t *testing.T) {
 	}
 }
 
-// TestNoDirectPrint 校验非入口包不直接往控制台写：输出只走调用方传进来的 writer，
-// 否则界面版的日志面板收不到、脚本重定向也带不走。
+// TestUIOnlyUsesPublicServicePackages 校验界面层只许用服务层公开包。
+func TestUIOnlyUsesPublicServicePackages(t *testing.T) {
+	for _, p := range packages(t) {
+		if !in(p.rel, uiPkgs) {
+			continue
+		}
+		for _, imp := range p.imports {
+			for _, lib := range smbLibraries {
+				if imp == lib || strings.HasPrefix(imp, lib+"/") {
+					t.Errorf("%s import 了 %q：界面不得直接依赖 SMB 库，只经 share 的导出类型", p.path, imp)
+				}
+			}
+			if strings.HasPrefix(imp, mod+"/") {
+				sub := strings.TrimPrefix(imp, mod+"/")
+				if in(sub, uiPkgs) || uiAllowedServicePkgs[sub] {
+					continue
+				}
+				t.Errorf("%s import 了 %q：界面只许用服务层公开的那几个包", p.path, imp)
+			}
+		}
+	}
+}
+
+// TestShareContract 校验界面只用合同内的 share 符号。
+func TestShareContract(t *testing.T) {
+	allowed := map[string]bool{}
+	for _, name := range shareContract {
+		allowed[name] = true
+	}
+	used := map[string][]string{}
+	re := regexp.MustCompile(`\bshare\.([A-Za-z_][A-Za-z0-9_]*)`)
+	for _, p := range packages(t) {
+		if !in(p.rel, uiPkgs) {
+			continue
+		}
+		files, err := filepath.Glob(filepath.Join(p.dir, "*.go"))
+		if err != nil {
+			t.Fatalf("列 %s 失败：%v", p.dir, err)
+		}
+		for _, f := range files {
+			src, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatalf("读 %s 失败：%v", f, err)
+			}
+			for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+				used[m[1]] = append(used[m[1]], filepath.Base(f))
+			}
+		}
+	}
+	if len(used) == 0 {
+		t.Fatal("没有找到任何 share.* 引用：合同校验无从生效")
+	}
+	var extra []string
+	for name, where := range used {
+		if !allowed[name] {
+			sort.Strings(where)
+			extra = append(extra, name+"（"+strings.Join(uniq(where), ", ")+"）")
+		}
+	}
+	sort.Strings(extra)
+	if len(extra) > 0 {
+		t.Errorf("界面引用了合同外的 share 符号%s：要么在服务层处理完再给界面，要么把合同加宽并写明理由",
+			strings.Join(extra, "、"))
+	}
+}
+
+func uniq(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+// TestContractCoversWhatUIUses 反向校验：合同里列的符号必须真的被用到。
+func TestContractCoversWhatUIUses(t *testing.T) {
+	re := regexp.MustCompile(`\bshare\.([A-Za-z_][A-Za-z0-9_]*)`)
+	used := map[string]bool{}
+	for _, p := range packages(t) {
+		if !in(p.rel, uiPkgs) {
+			continue
+		}
+		files, _ := filepath.Glob(filepath.Join(p.dir, "*.go"))
+		for _, f := range files {
+			src, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatalf("读 %s 失败：%v", f, err)
+			}
+			for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+				used[m[1]] = true
+			}
+		}
+	}
+	for _, name := range shareContract {
+		if !used[name] {
+			t.Errorf("合同里列了 share.%s，界面却没用到：删掉它，别让合同长成文档", name)
+		}
+	}
+}
+
+// TestNoDirectPrint 校验非入口包不直接往控制台写。
 func TestNoDirectPrint(t *testing.T) {
 	for _, p := range packages(t) {
+		if strings.Contains(p.path, "/cmd/") {
+			continue
+		}
 		files, err := filepath.Glob(filepath.Join(p.dir, "*.go"))
 		if err != nil {
 			t.Fatalf("列 %s 失败：%v", p.dir, err)
@@ -114,7 +253,7 @@ func TestNoDirectPrint(t *testing.T) {
 				}
 				for _, re := range printing {
 					if m := re.FindString(line); m != "" {
-						t.Errorf("%s:%d 直接输出 %q：日志一律走 share 的回调", f, i+1, m)
+						t.Errorf("%s:%d 直接输出 %q：日志一律走回调或调用方传进来的 writer", f, i+1, m)
 					}
 				}
 			}
@@ -122,8 +261,7 @@ func TestNoDirectPrint(t *testing.T) {
 	}
 }
 
-// TestPlatformFilePairs 校验平台差异是成对落地的：有 *_linux.go 就该有 *_other.go，
-// 反过来也是。少一半时另一个平台会编译不过，或者悄悄少了实现。
+// TestPlatformFilePairs 校验平台差异是成对落地的。
 func TestPlatformFilePairs(t *testing.T) {
 	checked := 0
 	for _, dir := range topDirs(t) {
@@ -160,7 +298,6 @@ func TestPlatformFilePairs(t *testing.T) {
 	}
 }
 
-// topDirs 是仓库一层的源码目录（不含 cmd、build、.git 这些）。
 func topDirs(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(".")
@@ -184,9 +321,7 @@ func topDirs(t *testing.T) []string {
 	return dirs
 }
 
-// TestPrintRuleCatchesConsole 校验打印规则本身：它松到不管 strings.Builder，
-// 但必须紧到抓住真往控制台写的两种形式。规则写错时这里先失败，而不是等到
-// 某个包悄悄往 stdout 打了东西。
+// TestPrintRuleCatchesConsole 校验打印规则本身。
 func TestPrintRuleCatchesConsole(t *testing.T) {
 	for _, c := range []struct {
 		line string
@@ -216,19 +351,15 @@ func TestPrintRuleCatchesConsole(t *testing.T) {
 }
 
 // TestMCPStaysStandardLibrary 校验协议层不沾本项目的任何包。
-//
-// mcp 是一份可整体搬走的协议实现（与 wt-go 的同名包同源），一旦它 import 了
-// share 或其它本仓库的包，就再也没法复用到别的项目上——而「能搬走」正是它
-// 值得存在的理由。标准库以外的第三方包同样不许：那会把依赖树带进来。
 func TestMCPStaysStandardLibrary(t *testing.T) {
-	const target = "github.com/KiLiMe/smbshare-api/mcp"
+	const target = mod + "/mcp"
 	for _, p := range packages(t) {
 		if p.path != target {
 			continue
 		}
 		for _, imp := range p.imports {
 			first := strings.SplitN(imp, "/", 2)[0]
-			own := strings.HasPrefix(imp, "github.com/KiLiMe/smbshare-api")
+			own := strings.HasPrefix(imp, mod)
 			external := strings.Contains(first, ".")
 			if own || external {
 				t.Errorf("%s import 了 %q：协议层只许用标准库，好整个搬走", target, imp)

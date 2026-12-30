@@ -5,8 +5,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/KiLiMe/smbshare-api/share"
-	"github.com/KiLiMe/smbshare-api/smoketest"
+	"github.com/KiLiMe/smbshare/share"
+	"github.com/KiLiMe/smbshare/smoketest"
 )
 
 // Boundary: 把 Report 和探测结果写成给人读的几行。JSON 那份在 diag.go，

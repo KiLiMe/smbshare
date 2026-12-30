@@ -13,7 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/KiLiMe/smbshare-api/paths"
+	"github.com/KiLiMe/smbshare/paths"
 )
 
 // Settings 是记住的那几个值。零值等于「没存过」：每一项都该由调用方的
