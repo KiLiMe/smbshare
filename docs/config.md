@@ -106,9 +106,8 @@ secret-tool clear  service smbshare account mk
 
 便携位置的好处是「拷到哪配置跟到哪」，代价是它跟产物住在同一个目录里：
 
-- **本地反复构建不丢配置。** mygo 每次都会重写整个 `build/<os>-<arch>/`，所以脚本在编译前把
-  `data/` 挪到 `build/.data-keep.*`，编完（成功、失败、Ctrl-C 都算）再挪回去，`trap` 保证的。
-  `--clean` 也只清产物，不清 `data/`。
+- **本地反复构建不丢配置。** 脚本在编译前把 `data/` 挪到 `build/.data-keep.*`，编完
+  （成功、失败、Ctrl-C 都算）再挪回去，`trap` 保证的。`--clean` 也只清产物，不清 `data/`。
 - **把产物目录整体盖到别的机器会丢。** `rsync --delete`、整目录解压覆盖都能把 `data/` 一起盖掉，
   脚本管不到这一步。要留就三选一：拷的时候 `--exclude 'data/'`；装到不可写位置（`/usr/bin`，
   走第 4 条判定，配置落 `~/.config/smbshare/smbshare.json`，升级重装都不动）；

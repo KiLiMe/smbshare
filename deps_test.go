@@ -12,7 +12,7 @@ import (
 
 // 分层是硬规则，靠人眼守不住，所以机械校验。合并成一个仓库、一个模块后，
 // 服务层与界面层的边界仍然守在这里：
-//  1. 服务层包不许 import mygo，也不许 import 界面包（ui/secret/single/cmd/smbshare）；
+//  1. 服务层包不许 import viva，也不许 import 界面包（ui/secret/single/cmd/smbshare）；
 //  2. 界面包不许 import SMB 库，只许用服务层公开的那几个包；
 //  3. 界面只用 share 合同里的符号（deps_test 的 shareContract）；
 //  4. 叶子层不得反向依赖 share/priv；
@@ -35,7 +35,7 @@ var bannedImports = []struct {
 	sub      bool     // true 表示连子包一起禁
 	why      string
 }{
-	{"github.com/egoist/mygo", servicePkgs, true, "服务层不得依赖界面库"},
+	{"github.com/vivaui/viva", servicePkgs, true, "服务层不得依赖界面库（Viva）"},
 	{mod + "/ui", servicePkgs, true, "服务层不得依赖界面层"},
 	{mod + "/secret", servicePkgs, true, "服务层不得依赖界面层"},
 	{mod + "/single", servicePkgs, true, "服务层不得依赖界面层"},

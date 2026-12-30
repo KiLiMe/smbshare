@@ -79,16 +79,14 @@ func currentDesktop() string {
 	return ""
 }
 
-// pickDirExternal 是选择框的第二层：用桌面对应的外部选择器选目录。
+// pickDirExternal 用桌面对应的外部选择器选目录。
 //
-// 三层阶梯里的位置（越前面越像「系统自己的东西」）：
-//  1. XDG 门户（portal_linux.go，靠 GTK_USE_PORTAL）——最原生，但带文件能力的进程
-//     会被门户拒服务，只在普通进程时可用；
-//  2. 这里——kdialog / zenity，外部进程，有没有能力都正常；
-//  3. mygo 的 GTK 对话框（ui.go 的 pickDir）——兜底，永远能用。
+// 正常情况下选择框交给 viva（app.OpenDirectory：XDG 门户优先，门户不在就退
+// zenity/kdialog）。但带文件能力（setcap）运行时进程是 non-dumpable，XDG 门户
+// 会拒绝它，所以 ui.go 的 pickDir 在这时先用这里的外部选择器，避开 portal 路径。
 //
 // handled=false 表示这台机器上没有能用的外部选择器（桌面不认识，或程序没装），
-// 调用方应回落到第 3 层；handled=true 时 path 为空即「用户取消」。
+// 调用方应回落到 viva 的选择框；handled=true 时 path 为空即「用户取消」。
 func pickDirExternal(title, start string) (path string, handled bool) {
 	bin := desktopPicker(currentDesktop())
 	if _, err := exec.LookPath(bin); bin == "" || err != nil {

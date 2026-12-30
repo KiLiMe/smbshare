@@ -7,50 +7,46 @@ import (
 	"net"
 	"strings"
 
-	"github.com/egoist/mygo"
-	uilite "github.com/egoist/mygo/ui"
+	"github.com/vivaui/viva/app"
+	vui "github.com/vivaui/viva/ui"
 )
 
 // home 是「主页」：日常要改的都在这一页，起停与状态留在顶栏。
-func (u *UI) home(c *uilite.Context) {
+func (u *UI) home() {
 	if u.showElevate() {
-		u.elevateBanner(c)
+		u.elevateBanner()
 	}
-	// 没权限监听时整块表单变灰（Disabled 会连子元素一起降到半透明），
-	// 让人一眼看出「不是这里能解决的」，视线自然落到上面的提示条。
-	uilite.Column(c).Gap(12).Disabled(u.needElevate).Children(func() {
-		section(c, "共享", func() {
-			// 目录这一栏带按钮，比别的栏宽：单独排，不塞进 row。
-			uilite.Column(c).Gap(4).Children(func() {
-				uilite.Text(c, "共享目录").FontSize(12).TextColor(uilite.Hex("#6b7280"))
-				uilite.Row(c).Gap(8).Children(func() {
-					uilite.TextInput(c, &u.dir).Height(32).Grow(1)
-					uilite.Button(c, "选择…").OnClick(u.pickDir)
-				})
+	// 没权限监听时整块表单变灰/禁用，让人一眼看出「不是这里能解决的」，
+	// 视线自然落到上面的提示条。
+	disabled := u.needElevate
+	section("共享", func() {
+		// 目录这一栏带按钮，比别的栏宽：单独排，不塞进 row。
+		vui.Column().Gap(4).Children(func() {
+			vui.Text("共享目录").FontSize(12).Color(mutedColor)
+			vui.Row().Gap(8).Children(func() {
+				vui.TextField(&u.dir, "共享目录", "").Height(32).Grow(1).Disabled(disabled)
+				if vui.Button("选择…").Disabled(disabled).Clicked() {
+					u.pickDir()
+				}
 			})
-			row(c, sf(c, "共享名", &u.name), sf(c, "监听地址", &u.addr))
-			// 回环地址和其它端口 PE 都连不上，而客户端那边只会「正在尝试连接」到超时，
-			// 不报任何跟地址有关的话（现场踩过一次：照抄了本机自测的 127.0.0.1:4455）。
-			if hint := addrHint(u.addr); hint != "" {
-				warnText(c, hint)
-			}
-			row(c, sf(c, "用户名", &u.user), passFieldFn(c, "口令", &u.pass))
-			// 口令每次开窗都要重输，所以给个「记住」；它不在配置文件里，
-			// 只把开关记在配置里，口令交给系统钥匙串（secret）。
-			if u.secrets != nil {
-				uilite.Checkbox(c, &u.remember, "记住口令（存进系统钥匙串；勾了才存）")
-			}
-			uilite.Checkbox(c, &u.readOnly, "只读共享（客户端不能写/删/改名；PXE 场景建议勾上）")
 		})
-		section(c, "客户端挂载", func() {
-			muted(c, u.hintText())
-		})
+		row(sf("共享名", &u.name, disabled), sf("监听地址", &u.addr, disabled))
+		// 回环地址和其它端口 PE 都连不上，而客户端那边只会「正在尝试连接」到超时，
+		// 不报任何跟地址有关的话（现场踩过一次：照抄了本机自测的 127.0.0.1:4455）。
+		if hint := addrHint(u.addr); hint != "" {
+			warnText(hint)
+		}
+		row(sf("用户名", &u.user, disabled), passFieldFn("口令", &u.pass, disabled))
+		// 口令每次开窗都要重输，所以给个「记住」；它不在配置文件里，
+		// 只把开关记在配置里，口令交给系统钥匙串（secret）。
+		if u.secrets != nil {
+			vui.Checkbox(&u.remember, "记住口令（存进系统钥匙串；勾了才存）").Disabled(disabled)
+		}
+		vui.Checkbox(&u.readOnly, "只读共享（客户端不能写/删/改名；PXE 场景建议勾上）").Disabled(disabled)
 	})
-}
-
-// passFieldFn 是 row 里的一栏口令输入。
-func passFieldFn(c *uilite.Context, label string, v *string) func() {
-	return func() { passField(c, label, v) }
+	section("客户端挂载", func() {
+		muted(u.hintText())
+	})
 }
 
 // hintText 是给 WinPE 的挂载命令示例：这台机器的地址由用户自己换。
@@ -87,20 +83,24 @@ func addrHint(addr string) string {
 	return ""
 }
 
-// pickDir 用系统对话框挑目录：先试桌面自带的命令行选择器（见 picker_linux.go），
-// 没有就回落到 mygo 的 GTK 对话框。用户取消时保持原值。
+// pickDir 用系统对话框挑目录。
+//
+// 平时交给 viva 的选择器（XDG 门户优先，门户不在就退 zenity/kdialog）；但带文件能力
+// （setcap）运行时进程是 non-dumpable，门户会拒绝它，这时先用桌面的外部选择器
+// （picker_linux.go），避开 portal 路径。用户取消时保持原值。
 func (u *UI) pickDir() {
-	if p, handled := pickDirExternal("选择要共享的目录", u.dir); handled {
-		if p != "" {
-			u.dir = p
+	const title = "选择要共享的目录"
+	if nonDumpable() {
+		if p, handled := pickDirExternal(title, u.dir); handled {
+			if p != "" {
+				u.dir = p
+			}
+			return
 		}
+	}
+	path, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: title, InitialDirectory: u.dir})
+	if err != nil || path == "" {
 		return
 	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Title: "选择要共享的目录", DefaultPath: u.dir, Directory: true,
-	})
-	if err != nil || len(paths) == 0 {
-		return
-	}
-	u.dir = paths[0]
+	u.dir = path
 }

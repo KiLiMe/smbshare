@@ -1,7 +1,8 @@
 // Package ui 是图形界面：顶栏启停、一页参数、一页日志。
 //
-// 拆分点与引用方向照 PxeServer 那套：本文件是外壳（状态、选项卡、异步入口、
-// 顶层装配），widget.go 是跨页复用的控件，home.go / logs.go 各管一页，
+// 界面用 Viva（github.com/vivaui/viva）绘制：每帧由 View 声明整页内容，控件直接
+// 绑定到 UI 的字段。拆点与引用方向照 PxeServer 那套：本文件是外壳（状态、选项卡、
+// 异步入口、顶层装配），widget.go 是跨页复用的控件，home.go / logs.go 各管一页，
 // privilege.go 管「这个端口现在绑不了」那条路。页面文件只读状态、调外壳的
 // 入口，不自己起协程。
 //
@@ -11,18 +12,16 @@ package ui
 
 import (
 	"errors"
-	"math"
 	"os"
 
-	"github.com/egoist/mygo"
-	uilite "github.com/egoist/mygo/ui"
+	vui "github.com/vivaui/viva/ui"
 
 	"github.com/KiLiMe/smbshare/priv"
 	"github.com/KiLiMe/smbshare/secret"
 	"github.com/KiLiMe/smbshare/share"
 )
 
-// 选项卡顺序与 View 里 Segmented 的参数一一对应；调整顺序时两处一起改。
+// 选项卡顺序与 View 里 Choice 的参数一一对应；调整顺序时两处一起改。
 const (
 	tabHome = iota
 	tabLogs
@@ -30,7 +29,10 @@ const (
 
 // UI 是界面的全部状态。字段与控件一一对应，除了 status 由定时刷新填入。
 type UI struct {
-	Win       *mygo.Window // 由 main 填，用来把后台结果送回 UI 线程
+	// Post 把改动送到窗口线程（main 接到 app.Delivery.Post）；为空时（测试或
+	// 窗口还没起来）就地执行。
+	Post func(func())
+
 	srv       *share.Server
 	dir       string
 	name      string
@@ -38,14 +40,13 @@ type UI struct {
 	pass      string
 	addr      string
 	readOnly  bool
-	remember  bool               // 「记住口令」勾没勾：只记开关，口令在钥匙串里
-	secrets   secret.Store       // 钥匙串；不可用或没装配时为 nil，界面就不画那个开关
-	passFixed bool               // 口令是环境变量给的：钥匙串不许盖掉它
-	tab       int                // 当前页：tabHome / tabLogs
-	logScroll uilite.ScrollState // 日志面板滚到哪：默认跟到末尾，人往上翻过就不再拉回
-	logFilter int                // 日志筛选：0 = 全部，1 = 警告以上
-	notice    string
-	lastHint  string // 上次画出来的地址提示：变了要重画（见 Refresh）
+	remember  bool         // 「记住口令」勾没勾：只记开关，口令在钥匙串里
+	secrets   secret.Store // 钥匙串；不可用或没装配时为 nil，界面就不画那个开关
+	passFixed bool         // 口令是环境变量给的：钥匙串不许盖掉它
+	tab       int          // 当前页：tabHome / tabLogs
+	logSel    vui.TextSelectionState
+	logFilter int    // 日志筛选：0 = 全部，1 = 警告以上
+	notice    string // 顶部提示条
 	status    share.Status
 	busy      bool
 
@@ -56,7 +57,7 @@ type UI struct {
 
 	// OnStarted 在服务成功起来之后拿到这一次生效的参数，由 main 用来记住
 	// 「上次能跑通的配置」。界面不认识配置文件，只知道有这件事发生了。
-	OnStarted func(share.Options)
+	OnStarted func(share.Options, bool)
 
 	// BeforeRelaunch 在重启自己之前调一次，由 main 用来放单实例锁：新进程
 	// 启动时第一件事就是抢它，这里不放，它只会看到「已有一个实例在跑」。
@@ -119,52 +120,64 @@ func New(srv *share.Server, d Defaults) *UI {
 	}
 }
 
-// appTheme 是界面统一主题：浅灰底、白色卡片、蓝色强调色。
-func appTheme() *uilite.Theme {
-	t := uilite.LightTheme()
-	t.Background = uilite.Hex("#f3f5f7")
-	t.Surface = uilite.Hex("#ffffff")
-	t.SurfaceHover = uilite.Hex("#f0f4f8")
-	t.Border = uilite.Hex("#dfe3e8")
-	t.Accent = uilite.Hex("#0067c0")
-	t.Radius = 8
+// AppTheme 是界面统一主题：浅灰底、白色卡片、蓝色强调色。
+func AppTheme() vui.Theme {
+	t := vui.LightTheme()
+	t.Background = vui.RGB(243, 245, 247)
+	t.Card = vui.RGB(255, 255, 255)
+	t.CardForeground = t.Foreground
+	t.Border = borderColor
+	t.Primary = vui.RGB(0, 103, 192)
+	t.PrimaryForeground = whiteColor
+	t.Metrics.RadiusControl = 8
 	return t
 }
 
-// View 由 mygo 每帧调用：整页内容直接搭在 c 上，不返回值。
-func (u *UI) View(c *uilite.Context) {
-	c.SetTheme(appTheme())
-	uilite.Column(c).HeightPercent(100).Padding(16).Gap(12).Children(func() {
-		u.topBar(c)
-		uilite.Segmented(c, &u.tab, "主页", "日志").FillWidth()
+// View 由 Viva 每帧调用：整页内容直接声明在当前页面上。
+func (u *UI) View() {
+	// 地址可能在上一帧之后被输入框改过：先按新地址重算「还要不要授权」。
+	if u.addr != u.lastAddr {
+		u.lastAddr = u.addr
+		u.retarget(u.addr)
+	}
+	vui.Column().Fill().Pad(16).Gap(12).Children(func() {
+		u.topBar()
+		vui.Choice(&u.tab, []int{tabHome, tabLogs}, func(tab int) string {
+			if tab == tabLogs {
+				return "日志"
+			}
+			return "主页"
+		}).FillWidth()
 		if u.notice != "" {
 			// 提示条挂在选项卡下面而不是某一页里：复制、导出、启动失败都可能
 			// 置一句，切页时不该跟着没。
-			hintBox(c, u.notice, hintWarn)
+			hintBox(u.notice, hintWarn)
 		}
 		if u.tab == tabLogs {
-			// 日志页自己占满余下高度：面板靠 Grow(1) 撑开，套一层 Scroll
-			// 它就不长了（docs/findings.md 第 31 条）。
-			u.logPage(c)
+			u.logPage()
 			return
 		}
 		// 参数页可能要滚动：分节卡片叠起来比日志页高，窗口压到最小高度时
 		// 底部那张卡得能翻出来。
-		uilite.Scroll(c).Grow(1).Children(func() {
-			uilite.Column(c).FillWidth().Gap(12).Children(func() { u.home(c) })
+		vui.Scroll().Grow(1).Children(func() {
+			vui.Column().FillWidth().Gap(12).Children(func() { u.home() })
 		})
 	})
 }
 
 // topBar 是标题、状态与启停：常驻在顶上，切到日志页也能停服务。
-func (u *UI) topBar(c *uilite.Context) {
-	uilite.Row(c).Gap(10).AlignItems(uilite.Center).Children(func() {
-		uilite.Text(c, "SMB 共享").FontSize(20).Bold().Grow(1)
-		uilite.Text(c, u.stateText()).FontSize(13)
-		uilite.Button(c, "启动").
+func (u *UI) topBar() {
+	vui.Row().Gap(10).Items(vui.Center).Children(func() {
+		vui.Text("SMB 共享").FontSize(20).Bold().Grow(1)
+		vui.Text(u.stateText()).FontSize(13)
+		if vui.Button("启动").
 			Disabled(u.busy || u.status.Running || u.status.Starting || u.needElevate).
-			OnClick(u.start)
-		uilite.Button(c, "停止").Disabled(u.busy || !u.status.Running).OnClick(u.stop)
+			Clicked() {
+			u.start()
+		}
+		if vui.Button("停止").Disabled(u.busy || !u.status.Running).Clicked() {
+			u.stop()
+		}
 	})
 }
 
@@ -193,31 +206,24 @@ func (u *UI) modeText() string {
 	return "（可写）"
 }
 
+// StatusChanged 报告两份状态快照之间界面关心的东西有没有变。
+func StatusChanged(prev, next share.Status) bool {
+	return next.Running != prev.Running ||
+		next.Starting != prev.Starting ||
+		next.LastSeq != prev.LastSeq ||
+		errText(next.Err) != errText(prev.Err)
+}
+
 // Refresh 把服务状态搬进界面，并报告界面要看的东西有没有变。
-// 没变就别重画：每半秒整页重建一次纯属白烧 CPU。
 func (u *UI) Refresh() bool {
 	st := u.srv.Status()
-	changed := st.Running != u.status.Running ||
-		st.Starting != u.status.Starting ||
-		st.LastSeq != u.status.LastSeq ||
-		errText(st.Err) != errText(u.status.Err)
-	// 地址提示是跟着输入框变的内容，不改 status 也不会自动重画；Refresh 是唯一
-	// 会被定时调到的重建入口，所以在这里把它也当一次状态比较。
-	if hint := addrHint(u.addr); hint != u.lastHint {
-		u.lastHint = hint
-		changed = true
-	}
-	// 地址改了就把「先不授权」的收起状态抹掉：人在重新考虑，提示条该回来。
+	changed := StatusChanged(u.status, st)
 	if u.addr != u.lastAddr {
 		u.lastAddr = u.addr
 		u.retarget(u.addr)
 		changed = true
 	}
 	u.status = st
-	// 跟到末尾，除非人往上翻着在看：新日志不该把人正在读的那段顶走。
-	if u.logScroll.Y >= u.logScroll.MaxY {
-		u.logScroll.Y = math.MaxFloat32
-	}
 	return changed
 }
 
@@ -226,26 +232,32 @@ func (u *UI) Remember() bool { return u.remember && u.secrets != nil }
 
 // RestoreSavedPass 在开窗之后把钥匙串里的口令填进口令框。
 //
-// 装配顺序上的原因：填值要回到 UI 线程，而 u.Win 由 main 在 New 之后才填，
-// 所以这件事不能放在 New 里，只能由 main 显式叫一次。取钥匙串可能卡在解锁框上，
-// 所以照例放后台。
+// 取钥匙串可能卡在解锁框上，所以放后台，取到再排回 UI 线程。
 func (u *UI) RestoreSavedPass() {
 	if u.secrets == nil || !u.remember || u.passFixed {
 		return
 	}
 	account := u.user
 	before := u.pass
+	apply := func(pass string) {
+		// 人已经在输了就别抢：只填还没被人改过的那个值。
+		if restored, ok := restorePass(u.pass, before, pass); ok {
+			u.pass = restored
+		}
+	}
+	if u.Post == nil {
+		// 测试或还没有窗口：同步取，调用方读到的就是结果。
+		if pass, err := u.secrets.Load(account); err == nil && pass != "" {
+			apply(pass)
+		}
+		return
+	}
 	go func() {
 		pass, err := u.secrets.Load(account)
 		if err != nil || pass == "" {
 			return // 取不到就当没存过：口令框留默认值，手输即可
 		}
-		u.post(func() {
-			// 人已经在输了就别抢：只填还没被人改过的那个值。
-			if restored, ok := restorePass(u.pass, before, pass); ok {
-				u.pass = restored
-			}
-		})
+		u.post(func() { apply(pass) })
 	}()
 }
 
@@ -268,11 +280,11 @@ func errText(err error) string {
 
 // post 把改动排到 UI 线程上执行：后台协程不能直接改界面读的字段。
 func (u *UI) post(fn func()) {
-	if u.Win == nil {
-		fn()
+	if u.Post != nil {
+		u.Post(fn)
 		return
 	}
-	u.Win.Update(fn)
+	fn()
 }
 
 // start 在后台起服务：起监听可能卡在端口上，别占界面线程。
@@ -303,7 +315,7 @@ func (u *UI) start() {
 		}
 		if err == nil && onStarted != nil {
 			// 在后台写：这是磁盘 I/O，不该占着 UI 线程。
-			onStarted(o)
+			onStarted(o, remember && keyring != nil)
 		}
 		u.post(func() {
 			u.busy = false

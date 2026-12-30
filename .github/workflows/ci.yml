@@ -1,5 +1,5 @@
-# 格式、静态检查、测试、跨平台编译。
-# 服务层与界面层在同一个模块里；界面测试全在 headless 里跑（不真开窗口）。
+# 格式、静态检查、测试与各目标编译验证。
+# 界面用 Viva：Linux/Windows 走纯 Go 后端，macOS 需要 cgo（在 macOS runner 上编）。
 name: ci
 on:
   push:
@@ -10,7 +10,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      # 不装 GTK 开发包也能编：mygo 在 Linux 上 CGO_ENABLED=0 走纯 Go 后端。
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
@@ -26,8 +25,10 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+      - name: viva build（Linux）
+        run: go tool viva build --target linux --arch amd64 -o /tmp/smbshare
 
-  cross-build:
+  cross-build-smbd:
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
@@ -41,5 +42,33 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: build ${{ matrix.goos }}/${{ matrix.goarch }}
-        run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build ./...
+      - name: build smbd ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -o /dev/null ./cmd/smbd
+
+  build-windows:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: viva build ${{ matrix.goarch }}
+        run: go tool viva build --target windows --arch ${{ matrix.goarch }} -o /tmp/smbshare.exe
+
+  build-darwin:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: viva build ${{ matrix.goarch }}
+        run: go tool viva build --target darwin --arch ${{ matrix.goarch }} -o /tmp/smbshare-darwin-${{ matrix.goarch }}

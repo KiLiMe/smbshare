@@ -9,7 +9,7 @@ package ui
 import (
 	"os"
 
-	uilite "github.com/egoist/mygo/ui"
+	vui "github.com/vivaui/viva/ui"
 
 	"github.com/KiLiMe/smbshare/priv"
 )
@@ -23,24 +23,28 @@ func (u *UI) showElevate() bool {
 //
 // 它不只出现在启动失败之后：端口是特权的、进程又没有能力，开局就看得出来，
 // 先提醒比等人点一次「启动」、看一次报错更省事。
-func (u *UI) elevateBanner(c *uilite.Context) {
+func (u *UI) elevateBanner() {
 	why := "端口 <1024 需要 CAP_NET_BIND_SERVICE，当前进程没有这个能力。"
 	if u.needElevate {
 		why = "端口 " + priv.PortText(u.addr) + " 是特权端口（<1024 需要 CAP_NET_BIND_SERVICE），当前用户没有监听权限。"
 	}
 	bg, border, fg := hintColors(hintWarn)
-	uilite.Column(c).FillWidth().Padding(12).Gap(8).Radius(8).
+	vui.Column().FillWidth().Pad(12).Gap(8).Radius(8).
 		Background(bg).Border(1, border).Children(func() {
-		uilite.Text(c, "需要授权才能监听 "+u.addr).
-			FontSize(13).Bold().TextColor(fg)
-		uilite.Text(c, why+"授权只做一次，程序会自己重启；重新构建之前不用再来一次。").
-			FontSize(12).TextColor(fg).Wrap()
-		uilite.Row(c).Gap(8).Children(func() {
-			uilite.Button(c, "使用 pkexec 授权并重启").Disabled(u.busy).OnClick(u.elevate)
-			uilite.Button(c, "先不授权").Disabled(u.busy).OnClick(u.dismissElevate)
+		vui.Text("需要授权才能监听 " + u.addr).
+			FontSize(13).Bold().Color(fg)
+		vui.Wrap(why + "授权只做一次，程序会自己重启；重新构建之前不用再来一次。").
+			FontSize(12).Color(fg)
+		vui.Row().Gap(8).Children(func() {
+			if vui.Button("使用 pkexec 授权并重启").Disabled(u.busy).Clicked() {
+				u.elevate()
+			}
+			if vui.Button("先不授权").Disabled(u.busy).Clicked() {
+				u.dismissElevate()
+			}
 		})
 		if u.elevateErr != "" {
-			warnText(c, u.elevateErr)
+			warnText(u.elevateErr)
 		}
 	})
 }

@@ -10,15 +10,17 @@ go build -o smbd ./cmd/smbd  # 只编无界面入口
 ./Scripts/build.sh --install # 再装到本机 Linux 桌面（下面的「装到本机」）
 ```
 
-带图标的界面版走 `go tool mygo build` 而不是 `go build`：图标、版本、资源都是 mygo 在打包时
-注入的，`go build` 带不上，本地跑出来的东西要和发版的一致。mygo 会把 `.deb`/`.rpm`/压缩包/
-`PKGBUILD`/`install.sh` 一起写在产物旁边——那些是发版用的，脚本删掉，只留 `.mygo-files`
-列的几样，外加同目录的 `smbd`。
+带图标的界面版走 `go tool viva build` 而不是 `go build`：版本、图标与资源按 `viva.toml`
+在打包时注入，`go build` 带不上，本地跑出来的东西要和发版的一致。Linux 默认 XCB 后端
+（X11，Wayland 桌面走 XWayland）；`SMBSHARE_LINUX_BACKEND=gtk` 改用 GTK 3 外壳（原生
+Wayland/X11）。
 
 `smbd` 就在本仓库的 `./cmd/smbd`，脚本把它和界面版编进同一目录——便携规则是「配置在可执行
 文件旁的 `data/`」，两个程序同目录才共用界面里存的那份参数。
 
-要发版才直接跑 `go tool mygo build`（包和安装器都在 `build/<os>-<arch>/` 里）。
+要发版直接跑 `go tool viva build`（各目标按 `viva.toml` 编）；出安装包用
+`go tool viva package --target linux --format tar.gz,deb,rpm -o dist`（macOS 的 `.app`/`.dmg`
+要在 macOS 上打，Windows 的 NSIS 安装器需要 `makensis`）。
 
 ## 装到本机（Linux 桌面）
 
@@ -29,9 +31,10 @@ go build -o smbd ./cmd/smbd  # 只编无界面入口
 装到 `~/.local/opt/smbshare`（`smbshare`、`smbd`、图标、`data/`）与
 `${XDG_DATA_HOME:-~/.local/share}/applications/smbshare.desktop`，不写 `/usr`、不 sudo。
 
-- 拷哪些文件以 mygo 写在产物旁的 `.mygo-files` 为准，只多一个 `smbd`；两个程序必须同目录。
+- 脚本拷贝 `smbshare`、`smbd` 与图标，两个程序必须同目录。
 - `data/` 只在缺席时建出来，**升级不覆盖**：界面里存的参数在里面。
-- 菜单项的 `Exec`/`Icon` 改成绝对路径——mygo 原版按名字调，只在它自己那个目录里解析得到。
+- 菜单项 `com.kilime.smbshare.desktop` 写绝对路径的 `Exec`/`Icon`，`StartupWMClass` 与
+  `viva.toml` 的 app id 一致（Viva 在 Wayland 下也用它作 xdg app_id）。
 - 拷文件是「写 `.new` 再 `mv`」覆盖，正在跑的实例占着旧二进制也不会 ETXTBSY。
 
 445 的授权脚本不做：装上的是另一份文件，之前 `setcap` 的能力不会跟过来。装完它会打印
@@ -126,21 +129,23 @@ GOOS=windows go build ./...
 GOOS=darwin go build ./...
 ```
 
-`go test ./...` 里除了功能测试，还有 `deps_test.go` 的机械校验：服务层不 import mygo 与
+`go test ./...` 里除了功能测试，还有 `deps_test.go` 的机械校验：服务层不 import viva 与
 界面包、界面不沾 SMB 库且只用服务层公开包、只用 `shareContract` 里的 `share` 符号、
 叶子层不反向依赖 `share`/`priv`、非入口包不直接往控制台打印、平台差异文件必须成对、
 `mcp` 只许用标准库。分层规则写在那里，改规则就改它，别只在 review 里靠眼力。
 
-`go.mod` 里两条 `replace`（`servesmb`、`mygo`）各指向自己的 fork，全仓库各只有一处；
+`go.mod` 里两条 `replace`（`servesmb`、`viva`）各指向自己的 fork，全仓库各只有一处；
 补丁的实测记录见 `docs/findings.md`，每条补丁都有本仓测试锁住。
 
 ## 无头截图
 
-界面改动可以用 `-capture` 自查版式（窗口起来 2 秒后截图退出）：
+界面改动可以用 `-capture` 自查版式（Viva 无头会话画一帧并写 PNG，不开窗口）：
 
 ```bash
-XDG_RUNTIME_DIR=/run/user/1000 $B/smbshare -capture /tmp/shot.png
+$B/smbshare -capture /tmp/shot.png
 ```
+
+渲染需要系统库：Linux 上是 Pango/Cairo（Vulkan 可用则加速，否则 CPU 光栅）。
 
 ## 手工验证共享
 

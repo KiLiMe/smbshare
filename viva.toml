@@ -1,0 +1,18 @@
+# Viva 应用清单：go tool viva build / package 读它。
+[app]
+name = "smbshare"
+id = "com.kilime.smbshare"
+version = "0.0.0-dev"
+executable = "smbshare"
+package = "./cmd/smbshare"
+icon = "cmd/smbshare/appicon.png"
+
+[build]
+out = "build"
+
+[linux]
+comment = "把一个本地目录通过 SMB2/3 共享出去"
+keywords = ["smb", "share", "pxe"]
+
+[linux.locales.zh_CN]
+comment = "把一个本地目录通过 SMB2/3 共享出去"

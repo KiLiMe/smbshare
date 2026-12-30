@@ -1,7 +1,7 @@
 # 分层与关键时序
 
 本仓库是同一个模块 `github.com/KiLiMe/smbshare`，分**服务层**与**界面层**：
-服务层负责共享本身、无界面入口、配置与日志；界面层是窗口、参数页、日志页、提权重启、
+服务层负责共享本身、无界面入口、配置与日志；界面层是 Viva 窗口、参数页、日志页、提权重启、
 单实例锁、系统钥匙串。界面只经服务层的公开包使用服务，`share` 反过来不认识任何界面库，
 `ui` 也不认识 SMB 库——两边只通过下面这份合同交互。`deps_test.go` 守着这两条边界。
 
@@ -19,16 +19,16 @@ logbook                日志级别与落盘
 priv                   特权端口：缺不缺能力、怎么要、怎么核对
 share                  共享本身：参数归一化、认证、只读包装、日志、生命周期、诊断
 
-界面层
-cmd/smbshare/main.go   装配：解析 flag、创建 share.Server、把 ui 与 server 接起来
-ui                     界面外壳 + 两页 + 平台差异（提权、文件选择框）
+界面层（Viva：github.com/vivaui/viva）
+cmd/smbshare/main.go   装配：解析 flag、创建 share.Server、无头截图、开窗口并把 ui 与 server 接起来
+ui                     界面外壳 + 两页 + 平台差异（提权、文件选择框回退）
 secret                 口令托给系统钥匙串：Linux 走 secret-tool，其余平台空实现
 single                 单实例锁
 ```
 
 `paths` 与 `settings` 在最底下：`settings` 只认 `paths`，`paths` 谁也不认（只认标准库）。
 `deps_test.go` 的 `TestImportDirection` 守着这条：配置层、路径层、日志层都不得反向依赖
-`share`，服务层的包也不得 import `mygo` 或界面包。
+`share`，服务层的包也不得 import `viva` 或界面包。
 
 无界面入口只用 `cli`，`cli` 再用 `share` 与 `smoketest`。`mcp` 谁也不认识——它是一份可整体
 搬走的协议实现，`TestMCPStaysStandardLibrary` 守着这条。
@@ -59,8 +59,8 @@ single                 单实例锁
 | `report.go` | `Diagnose` 返回参数检查和端口探测结果 |
 | `smb1_negotiate_test.go` | 验证 WinPE 可在同一连接上从 SMB1 多协议协商切入 SMB2 |
 
-go.mod 通过 `replace` 固定 `servesmb` fork 的版本——`servesmb` 的 replace **全仓库只有这一处**；
-`mygo` 的 fork 同理。实测结果与补丁范围见 [实测记录](findings.md)。
+go.mod 通过 `replace` 固定 `servesmb` 与 `viva` fork 的版本——两条 replace **全仓库各只有一处**。
+实测结果与补丁范围见 [实测记录](findings.md)。
 
 ## cli
 
@@ -150,9 +150,8 @@ go.mod 通过 `replace` 固定 `servesmb` fork 的版本——`servesmb` 的 rep
 | `priv/priv_other.go` / `elevate_other.go` | 非 Linux：恒为「不用管」，只留一句提示文本 |
 | `ui/relaunch.go` | `handOver`：放开端口 → 放锁 → 起进程 → 观察存活；`relaunchArgs`/`survived` 两端共用 |
 | `ui/detach_linux.go` / `detach_other.go` | 重启后是否脱离会话（`Setsid`）——平台差异只有这一行 |
-| `ui/portal_linux.go` | `EnablePortalFileChooser`（`GTK_USE_PORTAL`）、`portalRunning`、`dumpable` |
-| `ui/portal_other.go` | 非 Linux 空实现 |
-| `ui/picker_linux.go` | `pickDirExternal`：按桌面调 `kdialog`/`zenity`，失败返回 `false` 让调用方回落 GTK |
+| `ui/dumpable_linux.go` / `dumpable_other.go` | `nonDumpable`：setcap 后进程不可 dump，文件选择框要避开 XDG 门户 |
+| `ui/picker_linux.go` | `pickDirExternal`：按桌面调 `kdialog`/`zenity`，`nonDumpable` 时的回退 |
 | `ui/picker_other.go` | 非 Linux 空实现（`handled=false`） |
 | `secret/secret_linux.go` | `secret-tool`（libsecret）：`store` 口令过 stdin、`lookup` 读 stdout、`clear` 删除 |
 | `secret/secret_other.go` | 非 Linux 空实现（`Available() == false`，界面不画开关） |

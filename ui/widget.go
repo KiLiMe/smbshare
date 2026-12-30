@@ -3,7 +3,17 @@
 
 package ui
 
-import uilite "github.com/egoist/mygo/ui"
+import vui "github.com/vivaui/viva/ui"
+
+// 界面统一的文字与提示颜色（与 Viva 的浅色主题配套）。
+var (
+	mutedColor  = vui.RGB(107, 114, 128)
+	warnColor   = vui.RGB(181, 71, 8)
+	whiteColor  = vui.RGB(255, 255, 255)
+	borderColor = vui.RGB(223, 227, 232)
+	panelBorder = vui.RGB(221, 221, 221)
+	emptyColor  = vui.RGB(136, 136, 136)
+)
 
 // hintKind 决定提示条的颜色：warn 是「还差一步」，error 是「失败了」，ok 是「刚做完」。
 type hintKind int
@@ -21,74 +31,82 @@ type hintAction struct {
 }
 
 // hintBox 是页面里的内联提示条（不是浮动通知）。文案要短：长解释留给弹框与文档。
-func hintBox(c *uilite.Context, text string, kind hintKind, actions ...hintAction) {
+func hintBox(text string, kind hintKind, actions ...hintAction) {
 	bg, border, fg := hintColors(kind)
-	uilite.Row(c).FillWidth().Padding(10).Radius(6).Gap(10).AlignItems(uilite.Center).
+	vui.Row().FillWidth().Pad(10).Radius(6).Gap(10).Items(vui.Center).
 		Background(bg).Border(1, border).Children(func() {
-		uilite.Text(c, text).FontSize(12).TextColor(fg).Wrap().Grow(1)
+		vui.Wrap(text).FontSize(12).Color(fg).Grow(1)
 		for _, a := range actions {
-			uilite.Button(c, a.label).OnClick(a.on)
+			action := a
+			if vui.Button(action.label).Clicked() {
+				action.on()
+			}
 		}
 	})
 }
 
-func hintColors(kind hintKind) (bg, border, fg uilite.Color) {
+func hintColors(kind hintKind) (bg, border, fg vui.Color) {
 	switch kind {
 	case hintError:
-		return uilite.Hex("#fef3f2"), uilite.Hex("#fda29b"), uilite.Hex("#b42318")
+		return vui.RGB(254, 243, 242), vui.RGB(253, 162, 155), vui.RGB(180, 35, 24)
 	case hintOK:
-		return uilite.Hex("#ecfdf3"), uilite.Hex("#75e0a7"), uilite.Hex("#027a48")
+		return vui.RGB(236, 253, 243), vui.RGB(117, 224, 167), vui.RGB(2, 122, 72)
 	default:
-		return uilite.Hex("#fff8e6"), uilite.Hex("#f0c36d"), uilite.Hex("#8a5300")
+		return vui.RGB(255, 248, 230), vui.RGB(240, 195, 109), vui.RGB(138, 83, 0)
 	}
 }
 
 // section 是一张分节卡片：标题 + 一组相关控件。
-func section(c *uilite.Context, title string, fn func()) {
-	t := c.Theme()
-	uilite.Column(c).FillWidth().Padding(14).Gap(10).Radius(8).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
-		uilite.Text(c, title).FontSize(15).Bold()
+func section(title string, fn func()) {
+	t := *vui.PageTheme()
+	vui.Column().FillWidth().Pad(14).Gap(10).Radius(8).
+		Background(t.Card).Border(1, t.Border).Children(func() {
+		vui.Text(title).FontSize(15).Bold()
 		fn()
 	})
 }
 
-// field 是「标签在上、输入框在下」的一栏，与 PxeServer 的表单一致。
-func field(c *uilite.Context, label string, v *string) {
-	uilite.Column(c).Gap(4).Children(func() {
-		uilite.Text(c, label).FontSize(12).TextColor(uilite.Hex("#6b7280"))
-		uilite.TextInput(c, v).Height(32)
+// field 是「标签在上、输入框在下」的一栏。
+func field(label string, v *string, disabled bool) {
+	vui.Column().Gap(4).Children(func() {
+		vui.Text(label).FontSize(12).Color(mutedColor)
+		vui.TextField(v, label, "").Height(32).Disabled(disabled)
 	})
 }
 
 // passField 同 field，只是把输入内容遮起来。
-func passField(c *uilite.Context, label string, v *string) {
-	uilite.Column(c).Gap(4).Children(func() {
-		uilite.Text(c, label).FontSize(12).TextColor(uilite.Hex("#6b7280"))
-		uilite.TextInput(c, v).Password().Height(32)
+func passField(label string, v *string, disabled bool) {
+	vui.Column().Gap(4).Children(func() {
+		vui.Text(label).FontSize(12).Color(mutedColor)
+		vui.TextField(v, label, "").Secure().Height(32).Disabled(disabled)
 	})
 }
 
 // row 把若干栏等宽排成一行。
-func row(c *uilite.Context, fields ...func()) {
-	uilite.Row(c).Gap(10).Children(func() {
+func row(fields ...func()) {
+	vui.Row().Gap(10).Children(func() {
 		for _, f := range fields {
-			uilite.Column(c).Grow(1).Basis(0).MinWidth(0).Children(f)
+			vui.Column().Grow(1).Basis(0).MinWidth(0).Children(f)
 		}
 	})
 }
 
 // sf 是 row 里的一栏。
-func sf(c *uilite.Context, label string, v *string) func() {
-	return func() { field(c, label, v) }
+func sf(label string, v *string, disabled bool) func() {
+	return func() { field(label, v, disabled) }
+}
+
+// passFieldFn 是 row 里的一栏口令输入。
+func passFieldFn(label string, v *string, disabled bool) func() {
+	return func() { passField(label, v, disabled) }
 }
 
 // muted 是一行说明文字。
-func muted(c *uilite.Context, text string) {
-	uilite.Text(c, text).FontSize(12).TextColor(uilite.Hex("#6b7280")).Wrap()
+func muted(text string) {
+	vui.Wrap(text).FontSize(12).Color(mutedColor)
 }
 
 // warnText 是提醒语气的一行字，贴着它说的事放。
-func warnText(c *uilite.Context, text string) {
-	uilite.Text(c, text).FontSize(12).TextColor(uilite.Hex("#b54708")).Wrap()
+func warnText(text string) {
+	vui.Wrap(text).FontSize(12).Color(warnColor)
 }

@@ -10,61 +10,66 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-	uilite "github.com/egoist/mygo/ui"
+	"github.com/vivaui/viva/app"
+	vui "github.com/vivaui/viva/ui"
 
 	"github.com/KiLiMe/smbshare/logbook"
 	"github.com/KiLiMe/smbshare/share"
 )
 
 // logPage 是日志页：一行工具栏 + 占满余下高度的滚动面板。
-//
-// 面板不套页面滚动：它靠 Grow(1) 撑开，套进去就长不起来（docs/findings.md 第 31 条）。
-func (u *UI) logPage(c *uilite.Context) {
+func (u *UI) logPage() {
 	lines, all, warn := u.logView()
-	uilite.Row(c).Gap(8).AlignItems(uilite.Center).Children(func() {
-		uilite.Segmented(c, &u.logFilter,
-			fmt.Sprintf("全部 %d", all), fmt.Sprintf("警告以上 %d", warn))
-		uilite.Spacer(c).Grow(1)
-		uilite.Button(c, "复制").Disabled(len(lines) == 0).OnClick(func() { u.copyLogs(lines) })
-		uilite.Button(c, "清空").Disabled(all == 0).OnClick(u.clearLogs)
-		uilite.Button(c, "导出…").Disabled(len(lines) == 0).OnClick(func() { u.exportLogs(lines) })
-	})
-	// 日志面板是只读的滚动视图，不是输入框：输入框里能改字，而且 mygo 的
-	// TextInput 不把外部对 *value 的修改反映到面板上（见 docs/findings.md 第 23 条）。
-	// 选中与右键菜单靠 Selectable：它把这一片 Text 收成同一个选区，右键给出
-	// 复制与全选，Ctrl+C 也是它的（见 docs/findings.md 第 32 条）。少了它，
-	// Text 就是画上去的字，拖不动、右键没有菜单。
-	uilite.Column(c).Grow(1).MinHeight(120).Padding(10).Radius(6).
-		Background(uilite.Hex("#ffffff")).Border(1, uilite.Hex("#dddddd")).Children(func() {
-		uilite.Scroll(c).Selectable().Grow(1).TrackScroll(&u.logScroll).Children(func() {
-			switch {
-			case all == 0:
-				// 空面板也占位：白框里一片空白看起来像没加载出来。
-				uilite.Text(c, "（还没有日志：启动服务后这里会有连接与读写记录）").FontSize(12).
-					TextColor(uilite.Hex("#888888"))
-			case len(lines) == 0:
-				// 筛空了要说一句：一片空白看起来像日志坏了。
-				uilite.Text(c, "（没有警告或错误）").Font("monospace").FontSize(12).
-					TextColor(uilite.Hex("#888888"))
-			default:
-				for _, line := range lines {
-					logLine(c, line)
-				}
+	vui.Row().Gap(8).Items(vui.Center).Children(func() {
+		vui.Choice(&u.logFilter, []int{0, 1}, func(filter int) string {
+			if filter == 0 {
+				return fmt.Sprintf("全部 %d", all)
 			}
+			return fmt.Sprintf("警告以上 %d", warn)
+		})
+		vui.Spacer().Grow(1)
+		if vui.Button("复制").Disabled(len(lines) == 0).Clicked() {
+			u.copyLogs(lines)
+		}
+		if vui.Button("清空").Disabled(all == 0).Clicked() {
+			u.clearLogs()
+		}
+		if vui.Button("导出…").Disabled(len(lines) == 0).Clicked() {
+			u.exportLogs(lines)
+		}
+	})
+	// 日志面板是只读的滚动视图：Scroll + Follow(true) 让新日志跟到末尾，人往上翻过
+	// 就不再拉回；TextSelectionArea 让整片文本可拖选、双击选词、右键复制、Ctrl+C 生效。
+	vui.Column().Grow(1).MinHeight(120).Pad(10).Radius(6).
+		Background(whiteColor).Border(1, panelBorder).Children(func() {
+		vui.Scroll().Grow(1).Follow(true).Children(func() {
+			vui.TextSelectionArea(&u.logSel).FillWidth().Children(func() {
+				switch {
+				case all == 0:
+					// 空面板也占位：白框里一片空白看起来像没加载出来。
+					vui.Wrap("（还没有日志：启动服务后这里会有连接与读写记录）").FontSize(12).Color(emptyColor)
+				case len(lines) == 0:
+					// 筛空了要说一句：一片空白看起来像日志坏了。
+					vui.Wrap("（没有警告或错误）").Mono().FontSize(12).Color(emptyColor)
+				default:
+					for _, line := range lines {
+						logLine(line)
+					}
+				}
+			})
 		})
 	})
 }
 
 // logLine 是日志的一行：等宽字体，长了就折行，不折会横向溢出被裁掉。
 // 警告与错误换个颜色，扫一眼就知道哪几行不对。
-func logLine(c *uilite.Context, line share.Line) {
-	t := uilite.Text(c, line.Text).Font("monospace").FontSize(12).Wrap()
+func logLine(line share.Line) {
+	text := vui.Wrap(line.Text).Mono().FontSize(12)
 	switch line.Level {
 	case logbook.Warn:
-		t.TextColor(uilite.Hex("#b54708"))
+		text.Color(warnColor)
 	case logbook.Error:
-		t.TextColor(uilite.Hex("#b42318"))
+		text.Color(vui.RGB(180, 35, 24))
 	}
 }
 
@@ -121,7 +126,10 @@ func (u *UI) copyLogs(lines []share.Line) {
 	if text == "" {
 		return
 	}
-	mygo.Clipboard.WriteText(text)
+	if err := app.SetClipboardText(text); err != nil {
+		u.notice = "复制失败：" + err.Error()
+		return
+	}
 	n := strings.Count(text, "\n") + 1
 	u.notice = fmt.Sprintf("已复制 %d 行日志", n)
 }
@@ -135,17 +143,18 @@ func (u *UI) clearLogs() {
 
 // exportLogs 把当前筛选结果另存为文本文件。
 //
-// 对话框必须开在 UI 线程上（它要在本线程的消息循环里跑），只有写文件放后台：
-// 导出的可能是一整段会话的日志，不该让界面等着。
+// 对话框要在 UI 线程上调，只有写文件放后台：导出的可能是一整段会话的日志，
+// 不该让界面等着。
 func (u *UI) exportLogs(lines []share.Line) {
 	text := logText(lines)
 	if text == "" {
 		return
 	}
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-		Title:       "导出日志",
-		DefaultPath: defaultLogPath(),
-		Filters:     []mygo.FileFilter{{Name: "日志", Extensions: []string{"log", "txt"}}},
+	path, err := app.SaveFile(app.SaveFileOptions{
+		Title:            "导出日志",
+		SuggestedName:    filepath.Base(defaultLogPath()),
+		DefaultExtension: "log",
+		Filters:          []app.FileFilter{{Name: "日志", Pattern: "*.log;*.txt"}},
 	})
 	if err != nil || path == "" {
 		return

@@ -117,7 +117,7 @@
     `replace` 仍能编译；`share/smb1_refuse_test.go` 会以「读长度头得到 EOF」变红。
     `Stop` 期间用 `stopping` 标志吞掉这些 WARN，否则每次停止都刷一片「断开」。
 
-23. **`uilite.TextArea` 不把外部对绑定值的修改画出来，日志面板因此一直是空的**。原来的日志
+23. **（mygo 时期，已迁 Viva）`uilite.TextArea` 不把外部对绑定值的修改画出来，日志面板因此一直是空的**。原来的日志
     面板是 `uilite.TextArea(c, &u.logs).Height(220)`，后台协程每 500ms 把 `Status()` 的日志拼成
     字符串写进 `u.logs`；实测值确实在变（打点确认 `Status()` 的 `LastSeq`、`Lines` 都在涨，
     `View` 也带着新行重建过），但面板始终停在启动那一刻的内容，看着像「服务端什么都没记」。
@@ -212,13 +212,13 @@
 30. **`getcap` 不在默认安装里**（`libcap2-bin` 提供 `setcap`/`getcap`）。没有 `getcap` 就
     核对不了「能力到底生不生效」，只能信 `setcap` 的退出码——`priv` 里
     `fileCapState` 返回 `capUnknown` 的那条路就是这么走的。
-31. **`uilite` 的 `Grow(1)` 要有「确定的高度」才长**：根节点不会自动撑满窗口，整页得
+31. **（mygo 时期，已迁 Viva）`uilite` 的 `Grow(1)` 要有「确定的高度」才长**：根节点不会自动撑满窗口，整页得
     自己 `.HeightPercent(100)`；否则表单下方的日志面板只会停在 `MinHeight`，窗口再高
     底下也空一片。**别为了防溢出在整页外面套 `Scroll`**：`Scroll` 的内容按自身高度布局，
     里面的 `Grow(1)` 完全失效（`MinHeightPercent(100)` 也不解析），面板就只剩最小高度。
     代价是窗口缩到比内容还矮时会切掉面板下半截——所以 `main.go` 的 `MinHeight` 要按
     「提示条出现时」的高度定（现在 700，默认 760）。
-32. **能选中文本、能出右键菜单的是 `Selectable()`，不是 `Text()`**：`Text` 只负责把字画出来，
+32. **（mygo 时期，已迁 Viva）能选中文本、能出右键菜单的是 `Selectable()`，不是 `Text()`**：`Text` 只负责把字画出来，
     每一行都是独立的标签，点一下、拖一下都不产生选区。要拖选、双击选词、右键出
     「复制 / 全选」、`Ctrl+C` 生效，得把**容器**（`Scroll`/`Column`/`Row`）标成
     `.Selectable()`——选区按容器算，里面的文本行自动参与，控件（按钮、输入框）不受影响。
@@ -230,7 +230,7 @@
     参数页可以套 `Scroll`（内容比窗口高时能翻），**日志页不能套**——它靠 `Grow(1)` 撑满
     余下高度（第 31 条），套进 `Scroll` 就只剩 `MinHeight`。日志页改成外壳里直接切换：
     日志页自己占满高度，参数页包在 `Scroll` 里。
-34. **`Window.CapturePage()` 出的是最小尺寸的图**：窗口写的是 `800x760`，`-capture`
+34. **（mygo 时期，已迁 Viva）`Window.CapturePage()` 出的是最小尺寸的图**：窗口写的是 `800x760`，`-capture`
     得到的一直是 `800x700`（= `MinHeight`）。所以版式要按 `MinHeight` 下的样子判断——截图
     看起来「底部卡片被切了」，实际是默认窗口比它高，切的是最小窗口下的样子。要确认默认
     高度，改 `MinHeight` 再看一眼即可。
